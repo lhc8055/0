@@ -42,6 +42,11 @@ if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
     OWNER_REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
   fi
   OWNER_REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
+  # 短地址镜像仓库（仓库名 0）存在就一起推
+  if git remote get-url short >/dev/null 2>&1; then
+    git push short main:main
+    echo "· 短地址镜像 lhc8055/0 已同步"
+  fi
   echo
   echo "✅ 已推送：https://github.com/$OWNER_REPO"
   echo "   开启 Pages（自动部署 site/）："

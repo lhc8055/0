@@ -371,7 +371,7 @@ GitHub Actions 工作流已经写好，Settings → Pages → Source 选 "GitHub
 
 ```bash
 npm i -D playwright && npx playwright install chromium
-node tools/browser-smoke.mjs https://lhc8055.github.io/golden-hour-lan/
+node tools/browser-smoke.mjs https://一.fun/0/
 # 想换窗口尺寸： W=1920 H=1080 node tools/browser-smoke.mjs <url>
 ```
 
