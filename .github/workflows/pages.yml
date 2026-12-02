@@ -1,0 +1,46 @@
+name: Deploy static client to GitHub Pages
+
+# site/ 是纯静态的，推到 main 就自动发到 Pages。
+# 注意：Pages 只托管前端 —— 单人训练能玩，局域网联机需要跑 server/（见 README）。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 检查 site/ 完整性
+        run: |
+          test -f site/index.html
+          test -f site/dist/game.js
+          test -f site/client/bootstrap.js
+          du -sh site
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,10 @@
+# 大二进制资源别让 GitHub 当文本 diff，行尾转换也跳过
+*.glb   binary
+*.gltf  binary
+*.bin   binary
+*.webp  binary
+*.png   binary
+*.jpg   binary
+*.woff2 binary
+*.ttf   binary
+*.gz    binary

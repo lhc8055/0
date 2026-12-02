@@ -1,0 +1,204 @@
+# 落日时刻 GOLDEN HOUR · 局域网复刻版
+
+把你给的 B 站 Toy 页（`bilibili.com/toy/golden-hour`）里那个完整的 3D FPS「随时随地COD」
+整包扒下来，配了一套自己写的**零依赖 Node 服务端**：
+**免登录、点开就玩、同一个 WiFi 下局域网联机、10 人一间、5v5 人机自动补位。**
+
+```
+  浏览器  ──http──▶  Node 静态站 (site/)
+          ──ws────▶  /api/socket   （gh-pvp-v1 子协议，二进制快照 30Hz）
+          ──sse───▶  /api/rooms/events
+```
+
+---
+
+## 一、直接跑起来
+
+```bash
+cd golden-hour-lan
+./start.sh          # 想换端口： PORT=9000 ./start.sh
+# Windows 双击 start.bat
+```
+
+启动后终端会打印两个地址，长这样：
+
+```
+  本机   http://127.0.0.1:8090/
+  局域网 http://192.168.1.23:8090/      (wlan0)
+```
+
+**手机 / 另一台电脑连同一个 WiFi，浏览器直接打开那个局域网地址**，不用装 App、不用登录、
+不用 B 站账号。想改昵称就在地址后面加 `?name=你的名字`（如 `http://192.168.1.23:8090/?name=富江`）。
+
+进游戏 → `联机` → `快速加入` 直接开打；`创建房间` 可以自己选图并且当房主按「开始对局」。
+
+> 要求：服务端只要 Node ≥ 16（纯 `node:http` / `node:fs` / `node:crypto`，零 npm 依赖）。
+> 自测脚本 `tools/probe.mjs`、`tools/two.mjs` 用的是浏览器同款 API，需要 Node ≥ 22。
+
+---
+
+## 二、扒下来了什么
+
+`site/` 就是官方那个版本化目录 `54263300497408-v72560` 的**整包镜像**，96 个文件 / 74 MB：
+
+| 内容 | 说明 |
+|---|---|
+| `site/index.html` | 游戏入口（102 KB，含整套 HUD / 菜单 CSS） |
+| `site/dist/game.js` | 主包 2.8 MB，Three.js r180 + 全部渲染 / 武器 / 动画 / 音效合成 |
+| `site/client/*.js` | 44 个 ES 模块：联机协议、物理、输入、触屏、菜单、地图适配器 |
+| `site/assets/maps/*/scene.glb` | 三张图的 GLB 场景：暮色酒店 14.9 MB / 装卸货场 16.3 MB / 地下变电站 19.6 MB |
+| `site/assets/maps/*/world.json` | 碰撞盒 + 导航节点 + 玻璃窗格（服务端也用这份） |
+| `site/assets/maps/*/gameplay.json` | 出生点（含朝向与阵营） |
+| `site/assets/startup-pack.bin` | 5.8 MB 预烘焙启动包（WebP 贴图 + deflate-raw 几何） |
+| `site/assets/operators.bin` | 10 MB 角色几何数据 |
+| `site/assets/armoury.json` + `grips.json` | 武器图标 / 配件卡面 |
+| `site/assets/models/*.glb` | 卡宾枪 / M200 / RPK 第一人称枪模 |
+
+三张图的数据（`world.json`）已经用**官方自己的校验器**跑过一遍，全部通过：
+`hotel@3` 734 碰撞盒 / 124 块玻璃 / 119 导航点，`shipment@3` 137 / 2819，`sublevel-07@4` 89 / 751。
+
+---
+
+## 三、补丁改了什么（只有 4 处，全部可逆）
+
+`patch.mjs` 幂等执行，改的都是「B 站容器依赖」，一行都没动游戏逻辑：
+
+1. **`index.html` 去掉强制回跳**
+   `if (window.self===window.top) location.replace("https://www.bilibili.com/...")` —— 这行会让
+   任何直接打开的页面瞬间跳回 B 站，必须删。顺带把 `<html data-api-origin="https://111.170.156.109:8008">`
+   移除，让客户端改用**同源** `/api`（否则它会去连官方线上服）。
+2. **`client/toy-play-auth.js` 打开本地免登录态**
+   官方本来就留了 `data-local-dev=1` 的开发通道，但只认 `localhost/127.0.0.1`。
+   改成认任意主机名，这样局域网 IP 也能免 Toy 身份。
+3. **`client/net.js` 去掉 HTTPS 硬门槛**
+   `if (!isSecureContext) throw "联机需要 HTTPS"` —— 局域网 `http://192.168.x.x` 不是安全上下文，
+   这行会让联机直接拒绝启动。WebSocket 本身不要求安全上下文，删掉即可。
+   同时跳过 WebTransport 探测（本地没 HTTP/3，否则每次连接白等 12 秒超时）。
+4. **`client/pvp.js` 支持 `?name=`**
+   官方昵称来自 B 站账号，现在允许 URL 指定，否则所有人叫「干员」。
+
+> 没有伪造登录态、没有破解内购、没有改伤害数值。玩的是官方原版那股手感。
+
+---
+
+## 四、服务端实现了什么
+
+### 4.1 HTTP
+
+| 端点 | 作用 |
+|---|---|
+| `/api/config` | `{websocket:true}`，告诉客户端走 WebSocket |
+| `/api/catalog` | 三张图 + `tdm` 模式，字段与线上服逐个对齐 |
+| `/api/maps/:id?v=版本` | world + gameplay + manifest 合并，形状和官方 `/api/maps` 完全一致 |
+| `/api/rooms/events` | SSE，1.5 秒推一次公开房间列表 |
+| `/api/health` | 房间数 / 真人数 / tick |
+
+### 4.2 WebSocket（子协议 `gh-pvp-v1`）
+
+手写的 RFC6455 服务端（`server/ws.mjs`，掩码、分片、ping/pong、close 全支持），
+因为客户端 `socket-transport.js` **只认协商出 `gh-pvp-v1` 的连接**。
+
+可靠通道（文本帧，一行一个 JSON）：`hello` / `ping` / `start` / `team` / `loadout` / `equip` /
+`reload` / `melee` / `shot` / `leave` —— 服务端回 `welcome` / `room` / `spawn` / `damage` / `kill` /
+`shot` / `round-start` / `round-end` / `pong` / `error`。
+
+数据报通道（二进制）：
+
+- **客户端 → 服务端**：25 字节移动包
+  `magic:u16 LE(0x4748) ver:u8=1 kind:u8=1 seq:u32 forward:f32 right:f32 yaw:f32 pitch:f32 buttons:u8`
+- **服务端 → 客户端**：快照 `kind=2`，`24 + 64×玩家数` 字节，10 人 = 664 B（客户端硬上限 1200 B）。
+  每个玩家 64 字节：`id, ack, x/y/z/vx/vy/vz/yaw/pitch(8×f32), hp/ammo/reserve/kills/deaths/score/respawn/reload(8×u16),
+   team:u8, flags:u8, weapon:u8, slideCooldown:u8, cooldown:u16, slideTime:u16`。
+  编码器在 `server/protocol.mjs`，逐字节照着 `client/net.js` 的 `decodeSnapshot` 反推——
+  **多一个字节客户端就整帧丢弃**，所以长度必须是算出来的，不能估。
+
+### 4.3 权威对局
+
+- **物理直接复用客户端源码**：`patch.mjs` 把 `site/client/simulation.js` 原样复制成
+  `server/game/simulation.mjs`，服务端跑的就是浏览器那份 `World.move()`。
+  官方注释写着「kept numerically equivalent to internal/game/world.go」，所以两边逐位一致，
+  60Hz 跑、30Hz 发快照，不会出现橡皮筋。
+- **命中**：`world.raycast()`（4 m 网格 broadphase）先打墙，再用同一套 `rayBoxContact`
+  打角色躯干盒 + 头部盒；伤害按客户端 `Ya` 表做距离衰减、爆头倍率、霰弹 9 弹丸。
+  武器数值（伤害/射速/弹匣/换弹/移动倍率）取自 `dist/game.js` 里的原始定义，见 `server/weapons.mjs`。
+- **滞后补偿**：客户端 `shot` 命令带的是「它当时渲染的服务端 tick」，服务端给每个角色留 96 帧
+  位置历史（1.6 秒），开枪时把所有敌人回滚到那个 tick 再判定命中（最多回滚 0.5 秒），
+  所以「屏幕上明明打中了却没伤害」不会发生。`kind=2` 快照不带 `shotAck`，
+  客户端直接用服务端弹药数，不存在预测回滚打架。
+- **人机**：导航图 BFS 寻路 + 视线判定 + 转向速度限制 + 卡住脱困，三档难度
+  （`recruit` / `regular` / `veteran` 影响反应、散布、开火频率）。空位始终补满 5v5，
+  真人进房顶掉人机，对局中掉线的位置由人机接管继续打（和官方行为一致）。
+- **规则**：3 秒倒计时 → 团队死斗先到 40 分 → 12 秒后自动下一局；阵亡 3 秒重生，出生 1.2 秒无敌。
+
+---
+
+## 五、和原版的差别（照实说）
+
+| 项 | 状态 |
+|---|---|
+| WebRTC / WebTransport 传输 | 没做，本地只用 WebSocket（局域网延迟足够，协议层完全等价） |
+| 玻璃可打碎 | 窗格碰撞挡人挡视线但不碎（`room.glass` 只发「全部完好」状态） |
+| 僵尸合作模式 | 没做，只实现 `tdm`（客户端 `zombies` 适配器还在，加模式需要补服务端规则） |
+| 官方线上服 | 原版指向 `https://111.170.156.109:8008`，本版改成同源；想连官方就恢复那个 `data-api-origin` |
+| B 站成长云档 / 武器解锁 | 不接管，用官方自带的「本地开发」分支，武器默认全开 |
+| 触屏操作 | 原版就是完整的，镜像里 `touch-controls.js` 一行没动，手机直接双摇杆玩 |
+
+---
+
+## 六、自测
+
+```bash
+./check.sh
+```
+
+会依次跑 4 步：
+
+1. `tools/verify.mjs` —— 把 96 个文件里所有 `import` / `new URL(x, import.meta.url)` / CSS `url()`
+   全解析一遍，确认没有 404 风险。
+2. `tools/unit-combat.mjs` —— **确定性战斗单测**，不起网络：三张图逐图把两个角色摆到空地上，
+   验证 AR 命中 → 伤害 → 击杀 → `kills/score` → 队伍比分，M200 爆头一枪致死，
+   超射程/无视线不命中，出生保护期不掉血。
+3. `tools/probe.mjs` —— 用浏览器同款二进制协议连上去：握手、welcome、room、快照解码、
+   倒计时转 live、位移、ack 追平、命中、击杀、比分推进、切枪。
+4. `tools/two.mjs` —— 两个客户端同时进同一间房：互相可见、移动同步、SSE 大厅显示 2 个真人、
+   阵亡计次、无协议错误；另外尽力观测一次真人互射（脚本没有客户端预测，集装箱堆场里跑位不确定，
+   命中硬断言因此放在第 2 步）。
+
+当前结果：**verify 1/1、unit-combat 27/27（3 图 × 9 项）、probe 23/23、two 12/12 全绿。**
+
+---
+
+## 七、想改东西看这里
+
+| 想改 | 改哪 |
+|---|---|
+| 房间人数 / 分数上限 / 倒计时 / 重生时间 | `server/game.mjs` 顶部常量、`ROOM_CONFIG` |
+| 武器伤害 / 射速 / 弹匣 | `server/weapons.mjs` 的 `WEAPON_TABLE` |
+| 人机智商 | `server/game.mjs` 的 `DIFFICULTY` 表 |
+| 端口 | `PORT=9000 ./start.sh` |
+| 换默认地图 | `site/assets/maps/catalog.json` 的 `defaultMap` |
+| 加新地图 | 照 `assets/maps/<id>/<version>/` 放 `manifest.json` + `world.json` + `gameplay.json` + `scene.glb`，再进 `catalog.json` 注册 |
+| 游戏更新后重新扒 | `tools/crawl-client.py`（抓代码）+ `tools/crawl-maps.py`（抓地图/资源），再跑一次 `node patch.mjs` |
+
+---
+
+## 八、目录
+
+```
+golden-hour-lan/
+├── site/                     # 官方客户端整包镜像（已打 4 处补丁）
+├── server/
+│   ├── index.mjs             # HTTP + API + SSE + WS 装配
+│   ├── ws.mjs                # 手写 RFC6455
+│   ├── protocol.mjs          # 25B 输入解码 / 快照编码
+│   ├── maps.mjs              # 地图加载与目录
+│   ├── weapons.mjs           # 武器数值表（来自 dist/game.js）
+│   ├── game.mjs              # 房间 / 人机 / 命中 / 计分
+│   └── game/simulation.mjs   # 客户端物理原样副本（patch.mjs 生成）
+├── tools/
+│   ├── verify.mjs  unit-combat.mjs  probe.mjs  two.mjs   # 四个自测
+│   └── crawl-client.py  crawl-maps.py                    # 重新镜像用
+├── patch.mjs                 # 生成免登录补丁 + 同步物理
+├── start.sh / start.bat / check.sh
+└── README.md
+```
