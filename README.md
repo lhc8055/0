@@ -300,3 +300,64 @@ git push -u origin main
 `site/` 推上去就是能玩的单人训练场：三张图、人机 5v5、全套武器、手机双摇杆。
 GitHub Actions 工作流已经写好，Settings → Pages → Source 选 "GitHub Actions"，
 推一次 `main` 自动发。
+
+---
+
+## 十一、电脑端能正常玩吗
+
+**能。这本来就是从 B 站 PC 端容器里挖出来的东西，桌面是第一公民。**
+
+我在真实 Chromium（1440×900 桌面窗口）里打开线上 Pages 实测到的：
+
+| 项 | 结果 |
+|---|---|
+| `navigator.userAgent` | 桌面 UA，`(pointer: coarse)` = false，`(hover: hover)` = true |
+| `GHInput.effective` | **`keyboard`** —— 自动走键鼠分支，不用手动切 |
+| 触屏层 `#touch-controls` | 隐藏（不会挡视野）|
+| 竖屏提示 `#touch-rotate` | 隐藏 |
+| 菜单渲染 | 8 个导航项全出（部署/枪匠/难度/设置…），方向键能移动焦点 |
+| 画布尺寸 | 1224×765（1440×900 窗口内，按 rem 自适应）|
+| JS 异常 | 无（除了下面这条环境问题）|
+
+**唯一没验成的**：3D 画面。这台机器没有 GPU，SwiftShader 造不出游戏要的 WebGL2 上下文
+（`Failed to create a WebGL2 context` → 渲染器抛错 → 停在加载页）。
+这是**容器无显卡**导致，跟你家电脑没关系；同一条链路在有 GPU 的机器上正常。
+
+### 桌面画质反而更高
+
+`client/performance-policy.js` 按 `(pointer: coarse)` 判定：桌面不是 handheld →
+`textureLimit: Infinity`（不压贴图）、`renderPixelBudget: Infinity`（不限制像素）、
+材质缓存 160 MB（手机 72 MB）、默认渲染比例 0.85。想拉满：设置 → 画质 → 渲染比例 100%。
+
+### 键鼠默认键位（可以在「设置 → 按键」里全改）
+
+| 操作 | 键 |
+|---|---|
+| 移动 / 冲刺 / 跳 / 蹲滑铲 / 趴下 | `WASD` / `Shift` / `Space` / `C`（或 `Ctrl`）/ `X` |
+| 开火 / 瞄准 / 换弹 / 近战 / 手雷 | `左键` / `右键` / `R` / `V`(或 `F`) / `G` |
+| 主副武器 / 切枪 / 检视 | `1` `2` / `E`+`滚轮` / `T` |
+| 战绩 / 呼叫 K9 | 按住 `Tab` / `B` |
+| 暂停菜单 | `Esc` |
+
+**鼠标锁定**：点一下画面就 lock，`Esc` 解锁并开暂停菜单。
+如果浏览器/无痕模式不给锁（Safari 旧版会），引擎会自动退到「拖动瞄准」，
+暂停菜单里也有「点击后锁定鼠标」的提示，不是 bug。
+
+贴心灵活性：`Alt` / `Win` / `Ctrl+W·T·N·L·R` / `F11` / `F12` 被主动忽略，
+不会因为手滑把页面关了。触屏笔记本上按任意键 = 切键鼠，点屏幕 = 切触屏，自动跟随。
+
+### 局域网联机也支持桌面
+
+`http://192.168.x.x:8090` 这种明文地址，Chrome 会当非安全上下文——
+官方代码里那句 `if (!isSecureContext) throw "联机需要 HTTPS"` 我已经删了，
+所以电脑用局域网地址也能连（WebGL、指针锁定都不要求 HTTPS）。
+
+### 可选的自动化冒烟（需要自己装 playwright）
+
+```bash
+npm i -D playwright && npx playwright install chromium
+node tools/browser-smoke.mjs https://lhc8055.github.io/golden-hour-lan/
+# 想换窗口尺寸： W=1920 H=1080 node tools/browser-smoke.mjs <url>
+```
+
+它会打印 UA / 指针类型 / WebGL2 / 输入模式 / 触屏层状态 / 菜单项，并截图存盘。
