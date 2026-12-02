@@ -199,6 +199,48 @@ golden-hour-lan/
 │   ├── verify.mjs  unit-combat.mjs  probe.mjs  two.mjs   # 四个自测
 │   └── crawl-client.py  crawl-maps.py                    # 重新镜像用
 ├── patch.mjs                 # 生成免登录补丁 + 同步物理
+├── publish.sh                # 一键托管到 GitHub
+├── .github/workflows/pages.yml  # 推送即自动部署 site/ 到 Pages
 ├── start.sh / start.bat / check.sh
 └── README.md
 ```
+
+---
+
+## 九、托管到 GitHub
+
+仓库**已经初始化好并提交完毕**（118 个文件 / 75 MB，最大的单文件是
+`sublevel-07/scene.glb` 19.6 MB，远低于 GitHub 单文件 100 MB 硬限制，**不需要 Git LFS**）。
+
+### 一键（装了 `gh` CLI 并登录过）
+
+```bash
+./publish.sh 你的用户名/golden-hour-lan public
+# 或直接 ./publish.sh 让脚本问你
+```
+
+脚本会：设本地 git 身份 → 提交 → 建远程仓库 → 推 `main` → 提示开 Pages。
+
+### 手动（没装 gh，3 步）
+
+```bash
+# ① 先在 github.com/new 建一个空仓库（不要勾 README / .gitignore）
+# ② 关联并推
+git remote add origin https://github.com/你的用户名/golden-hour-lan.git
+git push -u origin main
+# ③ Settings → Pages → Source 选 "GitHub Actions"，再手动跑一次 Pages 工作流
+```
+
+`./publish.sh` 在没装 gh 时会把这套命令原样打给你，复制粘贴即可。
+
+### 推送后能拿到什么
+
+| | |
+|---|---|
+| 仓库 | 全部源码：客户端镜像 + Node 服务端 + 自测 + 补丁脚本，`git pull` 就能再跑 |
+| GitHub Pages | `https://<user>.github.io/golden-hour-lan/` —— **单人训练直接可玩**（纯静态） |
+| 联机 | Pages 没有 Node 进程，联机要跑 `server/`：本地、VPS、Render、Fly、Railway 都行 |
+
+想把联机也搬到公网，任何支持 Node 22 的平台，构建命令留空、启动命令填
+`node server/index.mjs`、环境变量 `PORT` 用平台注入的那个即可 —— 服务端没有 npm 依赖，
+不用 `npm install`，`HOST` 默认已经是 `0.0.0.0`。
