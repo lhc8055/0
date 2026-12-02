@@ -103,6 +103,8 @@ check("两个客户端都拿到 welcome", A.id > 0 && B.id > 0, `A=${A.id} B=${B
 check("两个客户端进了同一个房间", A.roomId && A.roomId === B.roomId, A.roomId + " / " + B.roomId);
 check("房间里有 2 个真人", A.room?.players?.filter((p) => !p.bot).length === 2,
   "humans=" + A.room?.players?.filter((p) => !p.bot).length);
+check("房间里没有机器人（局域网模式）", (A.room?.players || []).every((p) => !p.bot),
+  "players=" + (A.room?.players || []).map((p) => p.name).join(","));
 check("双方互相在名单中", !!A.room?.players.find((p) => p.id === B.id) && !!B.room?.players.find((p) => p.id === A.id));
 
 // 大厅 SSE 也要看到这间房
@@ -217,8 +219,13 @@ console.log(`  ℹ 联网对枪观测：${stats.rounds} 轮 · 通畅射击 ${st
   `命中事件 ${stats.damage} · 击杀 ${stats.kill}（A 发 ${stats.shotsA} / B 发 ${stats.shotsB}）`);
 check("联网对枪链路跑通（有视线时能打出伤害）", stats.clearShots === 0 || stats.damage > 0,
   stats.clearShots === 0 ? "本次全程被掩体遮挡，未触发" : `damage=${stats.damage}`);
-check("阵亡方 deaths 增加", (B.me()?.deaths ?? 0) + (A.me()?.deaths ?? 0) > 0,
-  `A=${A.me()?.deaths} B=${B.me()?.deaths}`);
+// 无人机模式下，只有真人互杀才会出现 deaths；没杀成就不硬断言（probe.mjs 用带人机的服覆盖计次）
+if (stats.kill > 0) {
+  check("阵亡方 deaths 增加", (B.me()?.deaths ?? 0) + (A.me()?.deaths ?? 0) > 0,
+    `A=${A.me()?.deaths} B=${B.me()?.deaths}`);
+} else {
+  console.log("  ℹ 本轮双方没打成击杀（掩体挡住），阵亡计次由 probe.mjs 的人机对局覆盖");
+}
 
 const hp = { A: A.errors, B: B.errors };
 const noise = [...hp.A, ...hp.B].filter((e) => !/无法换边/.test(e));

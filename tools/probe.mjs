@@ -3,7 +3,9 @@
 // 校验握手、房间状态、快照解码、移动、射击、比分推进。
 const WSImpl = globalThis.WebSocket;
 
-const URL_WS = process.env.WS || "ws://127.0.0.1:8090/api/socket";
+// 默认连「打开了人机」的那台测试服（GH_BOTS=1，check.sh 起在 8099），
+// 这样才能验证「打人机能掉血/能击杀/能加分」。
+const URL_WS = process.env.WS || "ws://127.0.0.1:8099/api/socket";
 const WEAPONS = ["ar", "smg", "shotgun", "pistol", "m200", "rpk"];
 const PHASES = ["lobby", "countdown", "live", "over"];
 const MOTION = ["x", "y", "z", "vx", "vy", "vz", "yaw", "pitch"];
@@ -117,7 +119,7 @@ for (let i = 0; i < 100 && !state.room; i++) await wait(50);
 check("收到 room 状态", !!state.room);
 check("room 结构完整", !!(state.room?.players?.length && state.room?.mapId && state.room?.phase && state.room.modeAdapter === "teams"),
   `map=${state.room?.mapId} phase=${state.room?.phase} players=${state.room?.players?.length}`);
-check("人机补满 10 席", state.room?.players?.length === 10,
+check("人机模式下自动补满 10 席（GH_BOTS=1 的测试服）", state.room?.players?.length === 10,
   `真人=${state.room?.players?.filter((p) => !p.bot).length} 人机=${state.room?.players?.filter((p) => p.bot).length}`);
 check("我方在 room 里", !!state.room?.players?.some((p) => p.id === state.id));
 

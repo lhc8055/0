@@ -1,8 +1,12 @@
-# 依赖 / 构建产物（本项目零依赖，正常不会有）
+# 依赖 / 构建产物（本项目零运行时依赖，正常不会有）
 node_modules/
 pnpm-lock.yaml
 package-lock.json
 yarn.lock
+
+# 桌面打包产物（79MB exe + 72MB zip，不进仓库）
+dist/
+desktop/build/
 
 # 运行时垃圾
 *.log
@@ -11,4 +15,3 @@ npm-debug.log*
 Thumbs.db
 .tmp/
 tmp/
-dist-ssr/

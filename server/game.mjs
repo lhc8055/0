@@ -20,6 +20,10 @@ const MATCH_MS = 8 * 60 * 1000;
 const OVER_MS = 12000;
 const MELEE_COOLDOWN = 900;
 
+// 局域网版默认不补人机：房间里只有真人，进来一个就多一个。
+// 想要人机就设环境变量 GH_BOTS=1。
+const FILL_BOTS = process.env.GH_BOTS === "1";
+
 const DIFFICULTY = {
   recruit: { reaction: 0.72, spread: 0.055, aimSpeed: 1.6, fireGate: 0.55, moveBias: 0.85 },
   regular: { reaction: 0.42, spread: 0.032, aimSpeed: 3.2, fireGate: 0.8, moveBias: 1 },
@@ -240,6 +244,7 @@ export class Room {
 
   autoStart() {
     if (this.phase !== "lobby" && this.phase !== "over") return false;
+    if (!FILL_BOTS && this.humanCount() < 2) return false;
     if (this.phase === "over" && now() < this.phaseEnd) return false;
     if (this.startPolicy !== "automatic") {
       // host 模式下，也只有房主在场才自动开
@@ -316,6 +321,7 @@ export class Room {
       capacity: CAPACITY,
       joinable: this.joinable(),
       difficulty: this.difficulty,
+      fillBots: FILL_BOTS,
     };
   }
 
@@ -405,14 +411,36 @@ export class Room {
     }
   }
 
+  /** 随时改名：清掉控制字符，限 1~16 字，重名加序号 */
+  rename(actor, raw) {
+    const clean = String(raw ?? "").replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim().slice(0, 16);
+    if (!clean) throw Error("名字不能为空。");
+    actor.name = this.uniqueName(clean, actor.id);
+    this.roomDirty = true;
+    this.sendRoom(true);
+    return actor.name;
+  }
+
+  uniqueName(base, selfId) {
+    const taken = new Set();
+    for (const a of this.actors.values()) if (a.id !== selfId) taken.add(a.name);
+    if (!taken.has(base)) return base;
+    for (let i = 2; i < 100; i++) {
+      const candidate = base.length > 12 ? base.slice(0, 12) + i : base + i;
+      if (!taken.has(candidate)) return candidate;
+    }
+    return base;
+  }
+
   balanceTeam() {
     const counts = [0, 0];
     for (const a of this.actors.values()) if (!a.bot) counts[a.team]++;
     return counts[0] <= counts[1] ? 0 : 1;
   }
 
-  /** 保持 5v5：人不够用人机补 */
+  /** 保持 5v5：人不够用人机补（局域网模式整段跳过） */
   rebalanceBots() {
+    if (!FILL_BOTS) return;
     const humans = [...this.actors.values()].filter((a) => !a.bot);
     const need = CAPACITY - humans.length;
     const bots = [...this.actors.values()].filter((a) => a.bot && a.connected === false && !a.conn);

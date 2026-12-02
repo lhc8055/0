@@ -376,3 +376,61 @@ node tools/browser-smoke.mjs https://一.fun/0/
 ```
 
 它会打印 UA / 指针类型 / WebGL2 / 输入模式 / 触屏层状态 / 菜单项，并截图存盘。
+
+---
+
+## 十二、Windows 桌面包（一个 exe 点开就玩）
+
+产物：**`dist/黄金时刻-win64.zip`（71.7 MB）**
+
+```
+黄金时刻/
+├── 启动游戏.exe   79.7 MB —— 服务端 + 启动器打成的单文件（内置 Node 22 运行时）
+├── site/          74 MB   —— 前端资源（三张地图、模型、贴图，别删）
+└── 说明.txt               —— 给不折腾的人看的操作步骤
+```
+
+### 怎么用
+
+1. 解压 → 双击 **`启动游戏.exe`**。
+2. 弹出一个黑窗口，里面写着本机和局域网地址，**浏览器自动打开**（地址同时进了剪贴板）。
+3. 同一个 WiFi 下的其他人，用浏览器打开窗口里那行 `局域网 http://192.168.x.x:8090/` ——
+   不用装任何东西。
+4. 谁都能点「联机 → 创建房间」；房间**不补人机**，进来一个人就多一个人；改名点「干员呼号」那一行。
+5. 想关游戏就关黑窗口（服务器跟着退出）。
+
+### 这版专门为局域网改的四处
+
+| 需求 | 实现 | 自测 |
+|---|---|---|
+| 房间不要人机 | 服务端 `FILL_BOTS` 默认关（`GH_BOTS=1` 才补） | `tools/lan-check.mjs`：bots 恒为 0 |
+| 进来一个多一个 | 容量仍是 10，但只算真人；房态/大厅/快照全部按真人数走 | 第二人加入 → 双方都看到 2 人 |
+| 所有人都能创房 | 任何客户端 `hello.create` 都能建房，自己就是房主 | 建房后 `host == 自己 id` |
+| 所有人都能改名 | 联机页「干员呼号」变输入框；改完发 `{type:"rename"}`，服务端广播新名单 | `tools/name-ui-check.mjs` + `lan-check` |
+| 不用等房主 | 房里有 ≥2 真人时，任何人按「开始对局」都能开 | 非房主 start → phase 转 countdown |
+
+### exe 是怎么造的（可复现）
+
+```bash
+npm i                       # esbuild + postject，两个开发依赖
+node desktop/build.mjs      # ① esbuild 打包 → ② 生成 SEA blob → ③ 注入 node.exe → ④ zip
+```
+
+- **`desktop/entry.mjs`** 三行：`env.mjs`（定位 exe 同级的 `site/`、关人机、定端口）
+  → `server/index.mjs`（整套服务打进同一个 bundle）→ `open.mjs`（探测就绪后开浏览器）。
+- **单文件原理**：Node 22 的 SEA（Single Executable Application）。
+  `node --experimental-sea-config` 生成 blob，`postject` 把它塞进官方 `node.exe` 的 fuse 位置；
+  注入前会把 PE 头里的 Authenticode 证书表清零（等价 `signtool remove /s`），
+  否则部分系统会认为文件损坏。
+- 校验过的点：PE32+ 头有效、证书表 VA/Size = 0、SEA fuse 从 `:0` 变成 `:1`
+  （= 注入成功标记）、blob 里能搜到我们的代码、`site/` 完整性 96 文件。
+- **bundle 本身在本机跑过**：`node desktop/build/main.cjs` 起服务、`/api/health` 回 ok、
+  `/` 回 200 10 万字节，和 exe 里跑的是同一份 JS。
+
+> 说明：这台构建机是没有显卡的 Linux 容器，Windows PE 只能做结构与 payload 级校验，
+> 没法真的双跑一次（没装 wine）。有 Windows 环境的话，出问题把黑窗口里的报错发我就能定位。
+
+### 端口与防火墙
+
+- 默认 `8090`，被占用会自动往后挪（8090→8099），窗口里显示哪个就用哪个。
+- 首次运行 Windows 防火墙会弹窗，选「允许访问」；只想局域网用可以只勾「专用网络」。

@@ -24,6 +24,12 @@ import { installWeaponChallenges } from "./rpk-challenges.js";
 import { ToyWeaponAccess, installWeaponGate } from "./toy-weapons.js";
 
 const net = new Connection();
+// 富江补丁：局域网改名 —— 界面上改名字后立刻发给服务端，服务端广播新名单
+globalThis.addEventListener?.("gh-rename", (event) => {
+  const name = String(event?.detail || "").replace(/\s+/g, " ").trim().slice(0, 16);
+  if (!name || !net.writer) return;
+  net.send({ type: "rename", name }).catch(() => {});
+});
 const engine = new Engine(net);
 const account = new ToyAccount();
 const localDev = isLocalDevSession({ account });
@@ -737,7 +743,7 @@ async function join(mode, roomID) {
       rejectRoomSetup = reject;
     });
     roomSetupPromise.catch(() => {});
-    const name = (query.get("name") || account.playerName).slice(0, 24);
+    const name = (query.get("name") || (() => { try { return localStorage.getItem("gh-lan-name") || ""; } catch { return ""; } })() || account.playerName).slice(0, 16);
     const hello = joinHello(mode, name, roomID, selection, { uid });
     hello.m200Build = engine.equipCommand(ctx.settings.primary).m200Build;
     hello.rpkBuild = engine.equipCommand(ctx.settings.primary).rpkBuild;

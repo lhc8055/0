@@ -14,9 +14,14 @@ import { Room, randomRoom, ROOM_CONFIG } from "./game.mjs";
 import { decodeInput } from "./protocol.mjs";
 import { WEAPON_TABLE, WEAPON_SPECS } from "./weapons.mjs";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const SITE = join(HERE, "..", "site");
+// 打包成单文件（esbuild CJS / SEA）后 import.meta.url 会不存在，这里兜住
+const HERE = (() => {
+  try { return dirname(fileURLToPath(import.meta.url)); } catch { return process.cwd(); }
+})();
+// 打包成单文件 exe 时，前端目录由启动器通过 GH_SITE 指过来
+const SITE = process.env.GH_SITE || join(HERE, "..", "site");
 const PORT = Number(process.env.PORT || 8090);
+const MAX_PORT_TRIES = 12;
 const HOST = process.env.HOST || "0.0.0.0";
 
 const MIME = {
@@ -293,9 +298,15 @@ wss.on("connection", (conn) => {
     const room = actor.room;
     const t = performance.now();
     switch (message.type) {
-      case "start":
-        if (actor.id === room.hostId) room.beginCountdown();
+      case "start": {
+        // 房主随时能开；其他人只要房里已经有两个真人也能开（局域网不用等房主）
+        if (actor.id === room.hostId || room.humanCount() >= 2) room.beginCountdown();
         return;
+      }
+      case "rename": {
+        const applied = room.rename(actor, message.name);
+        return conn.sendJSON({ type: "renamed", name: applied });
+      }
       case "team": {
         const team = message.team | 0;
         if (room.phase === "live" || room.phase === "countdown") throw Error("对局进行中无法换边。");
@@ -357,24 +368,41 @@ function lanAddresses() {
   return out;
 }
 
-server.listen(PORT, HOST, async () => {
-  try { await catalog(); } catch (error) { console.error("地图目录加载失败：", error.message); }
+function announce(port) {
   const ips = lanAddresses();
   const line = "─".repeat(58);
+  const bots = process.env.GH_BOTS === "1" ? "自动补人机" : "无人机（纯真人）";
   console.log(`\n${line}`);
-  console.log(`  富江 · 落日时刻 GOLDEN HOUR  局域网复刻服`);
+  console.log(`  富江 · 落日时刻 GOLDEN HOUR  局域网服`);
   console.log(line);
-  console.log(`  本机   http://127.0.0.1:${PORT}/`);
+  console.log(`  本机   http://127.0.0.1:${port}/`);
   for (const { name, address } of ips) {
-    console.log(`  局域网 http://${address}:${PORT}/      (${name})`);
+    console.log(`  局域网 http://${address}:${port}/      (${name})`);
   }
-  console.log(`  WebSocket  ws://<地址>:${PORT}/api/socket  [gh-pvp-v1]`);
-  console.log(`  容量 ${ROOM_CONFIG.CAPACITY} 人 / 房 · 先到 ${ROOM_CONFIG.SCORE_LIMIT} 分 · 60Hz 权威模拟`);
-  console.log(`${line}`);
-  console.log(`  手机连同一个 WiFi，浏览器直接打开上面的局域网地址即可（免登录）。`);
-  console.log(`  想改昵称：地址后面加 ?name=你的名字`);
+  console.log(`  WebSocket  ws://<地址>:${port}/api/socket  [gh-pvp-v1]`);
+  console.log(`  容量 ${ROOM_CONFIG.CAPACITY} 人 / 房 · 先到 ${ROOM_CONFIG.SCORE_LIMIT} 分 · 60Hz · ${bots}`);
+  console.log(line);
+  console.log(`  同一个 WiFi / 同一台交换机下，其他电脑手机浏览器直接打开上面的局域网地址。`);
+  console.log(`  房间随便开：谁都能点「创建房间」，房间不会有人机，进一个人就多一个人。`);
+  console.log(`  改名：联机页「干员呼号」那一行直接点开改，随时生效。`);
   console.log(`${line}\n`);
-});
+}
+
+function listenOn(port, attempt = 0) {
+  server.once("error", (error) => {
+    if (error && error.code === "EADDRINUSE" && attempt < MAX_PORT_TRIES) {
+      listenOn(port + 1, attempt + 1);
+      return;
+    }
+    console.error("服务启动失败：", error?.message || error);
+    process.exitCode = 1;
+  });
+  server.listen(port, HOST, async () => {
+    try { await catalog(); } catch (error) { console.error("地图目录加载失败：", error.message); }
+    announce(server.address()?.port || port);
+  });
+}
+listenOn(PORT);
 
 process.on("uncaughtException", (error) => {
   console.error("[未捕获异常]", error?.stack || error);

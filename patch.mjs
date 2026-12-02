@@ -87,14 +87,64 @@ patch("client/toy-play-auth.js", [
   ],
 ]);
 
-// ── 4. 昵称：允许 ?name=xxx ──
+// ── 4. 昵称：?name=xxx / localStorage / 随时改名 ──
 patch("client/pvp.js", [
   [
-    `    const name = account.playerName;`,
     `    const name = (query.get("name") || account.playerName).slice(0, 24);`,
-    "支持 ?name= 自定义昵称",
+    `    const name = (query.get("name") || (() => { try { return localStorage.getItem("gh-lan-name") || ""; } catch { return ""; } })() || account.playerName).slice(0, 16);`,
+    "昵称来源：?name= > localStorage > 默认",
   ],
 ]);
+{
+  // 把改名事件接到联机通道上（net 是模块私有变量，只能在这里挂）
+  const file = join(ROOT, "client/pvp.js");
+  const MARK = "富江补丁：局域网改名";
+  if (existsSync(file)) {
+    let text = readFileSync(file, "utf8");
+    if (!text.includes(MARK)) {
+      const anchor = "const net = new Connection();";
+      if (text.includes(anchor)) {
+        const hook =
+          anchor +
+          `\n// ${MARK} —— 界面上改名字后立刻发给服务端，服务端广播新名单\n` +
+          `globalThis.addEventListener?.("gh-rename", (event) => {\n` +
+          `  const name = String(event?.detail || "").replace(/\\s+/g, " ").trim().slice(0, 16);\n` +
+          `  if (!name || !net.writer) return;\n` +
+          `  net.send({ type: "rename", name }).catch(() => {});\n` +
+          `});`;
+        text = text.replace(anchor, hook);
+        writeFileSync(file, text);
+        changed++;
+        log.push(`  ✓ client/pvp.js: 挂上 gh-rename 事件`);
+      }
+    } else {
+      log.push(`  ~ client/pvp.js: gh-rename 已存在`);
+    }
+  }
+}
+
+// ── 4b. 改名输入框：注入 lan-name.js ──
+{
+  const file = join(ROOT, "index.html");
+  const MARK = "client/lan-name.js";
+  if (existsSync(file)) {
+    let text = readFileSync(file, "utf8");
+    if (!text.includes(MARK)) {
+      const anchor = `<script src="./i18n-zh.js"></script>`;
+      if (text.includes(anchor)) {
+        text = text.replace(
+          anchor,
+          anchor + `\n<script type="module" src="./client/lan-name.js"></script>`,
+        );
+        writeFileSync(file, text);
+        changed++;
+        log.push(`  ✓ index.html: 注入 client/lan-name.js（改名输入框）`);
+      }
+    } else {
+      log.push(`  ~ index.html: lan-name.js 已存在`);
+    }
+  }
+}
 
 // ── 5. 允许用 ?api=https://你的服务器 把联机指向外部服务端 ──
 // 这样「GitHub Pages 托管前端 + 任意公网 Node 跑 server/」也能联机。
