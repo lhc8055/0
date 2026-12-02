@@ -10,6 +10,21 @@
           ──sse───▶  /api/rooms/events
 ```
 
+## 线上地址
+
+| 用途 | 地址 |
+|---|---|
+| **短地址（推荐）** | **https://一.fun/0** |
+| 备用 | https://lhc8055.github.io/0/ |
+| 主仓库 Pages | https://一.fun/golden-hour-lan/ |
+| 源码 | https://github.com/lhc8055/golden-hour-lan （仓库 `0` 与它同提交）|
+
+> 短地址是仓库 `lhc8055/0` 的 GitHub Pages（继承账号自定义域名 `一.fun`），
+> 和主仓库**同一个提交**，改完两处一起推即可：
+> ```bash
+> git push origin main && git push short main
+> ```
+
 ---
 
 ## 一、直接跑起来
