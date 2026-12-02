@@ -244,3 +244,59 @@ git push -u origin main
 想把联机也搬到公网，任何支持 Node 22 的平台，构建命令留空、启动命令填
 `node server/index.mjs`、环境变量 `PORT` 用平台注入的那个即可 —— 服务端没有 npm 依赖，
 不用 `npm install`，`HOST` 默认已经是 `0.0.0.0`。
+
+---
+
+## 十、部署到 GitHub Pages 到底能不能用
+
+**结论先给：单人训练能，局域网联机不能 —— 但公网联机有两条现成的路。**
+
+原因很直白：Pages 只发静态文件，**没有任何 Node 进程**。这个游戏的联机不是 P2P，
+它必须连 `/api/config`、`/api/catalog`、`/api/maps/*`、`/api/rooms/events`（SSE）和
+`/api/socket`（WebSocket）。Pages 上这些地址一律 404，所以大厅会提示「连不上联机服务器」，
+然后你只能玩单人训练。
+
+已验证的部分（`node tools/host-check.mjs`，25 项全绿）：
+
+| 检查 | 结果 |
+|---|---|
+| 前端子路径兼容（不能有 `/xxx` 根绝对路径） | ✅ 全相对，`/仓库名/` 下正常 |
+| `.nojekyll`（分支部署不跑 Jekyll） | ✅ 已生成 |
+| `dist/game.js` 2.7 MB / GLB 最大 19.6 MB | ✅ 远低于 Pages 单文件 100 MB、站点 1 GB |
+| MIME：`text/javascript` / `text/css` / `application/json` | ✅ 全部正确 |
+| 无 serviceWorker 注册（子路径最容易翻车的点） | ✅ 没有 |
+| `/api/*` 带 `access-control-allow-origin: *` | ✅ 含 SSE |
+| `?api=` 开关能把联机指向外部服务端 | ✅ 已注入 |
+
+### 方案 A：Pages 托管前端 + 公网 Node 跑服务端（能联机）
+
+1. 找台有公网 IP 的机器（VPS / 家里的小主机做端口映射都行）跑：
+   `node server/index.mjs`，默认 `0.0.0.0:8090`。
+2. 用 HTTPS 反代到它（Caddy 一行 `reverse_proxy 127.0.0.1:8090` 就带证书；
+   Nginx 记得给 `/api/socket` 开 `Upgrade`/`Connection` 头，SSE 关掉 `proxy_buffering`）。
+3. 打开你的 Pages 地址，**后面加 `?api=https://你的域名`**：
+   `https://<user>.github.io/<repo>/?api=https://gh.mydomain.com`
+   这个参数会写进 `<html data-api-origin>`，客户端所有 `/api/*` 就打到你的服务器上了
+   （所以必须 HTTPS，客户端只认 https，`http://127.0.0.1` 除外）。
+4. 联机、房间列表、人机 5v5 全部正常 —— 跨域头服务端已经带 `*`，不需要额外配置。
+
+### 方案 B：只部署 Node 服务端（推荐，一个地址全搞定）
+
+任何能跑 Node 的平台，**构建命令留空**（零依赖，不用 `npm install`），
+启动命令 `node server/index.mjs`，环境变量只认平台注入的 `PORT`（`HOST` 已是 `0.0.0.0`）：
+
+| 平台 | 怎么弄 |
+|---|---|
+| Render | New → Web Service → 选本仓库 → Build 留空 → Start `node server/index.mjs` |
+| Fly.io | `fly launch --no-deploy` 后 `fly deploy`，`fly.toml` 里 internal_port 填 8090 |
+| Railway / Zeabur | 直接选仓库，启动命令同上 |
+| 自己 VPS | `nohup node server/index.mjs &` + Caddy/Nginx 反代 |
+
+这样静态站和联机在同一个 origin 上，**连 `?api=` 都不用加**，手机浏览器打开就能打。
+唯一注意：HTTPS 反代必须透传 WebSocket 升级，否则会卡在「正在建立对战连接…」。
+
+### 只想白嫖 Pages 也行
+
+`site/` 推上去就是能玩的单人训练场：三张图、人机 5v5、全套武器、手机双摇杆。
+GitHub Actions 工作流已经写好，Settings → Pages → Source 选 "GitHub Actions"，
+推一次 `main` 自动发。

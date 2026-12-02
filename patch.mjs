@@ -96,7 +96,39 @@ patch("client/pvp.js", [
   ],
 ]);
 
-// ── 5. 把客户端物理原样复制给服务端（逐位一致才不橡皮筋）──
+// ── 5. 允许用 ?api=https://你的服务器 把联机指向外部服务端 ──
+// 这样「GitHub Pages 托管前端 + 任意公网 Node 跑 server/」也能联机。
+{
+  const file = join(ROOT, "index.html");
+  const MARK = "data-gh-api-hook";
+  if (existsSync(file)) {
+    let text = readFileSync(file, "utf8");
+    if (!text.includes(MARK)) {
+      const snippet =
+        `<script ${MARK}>/* 富江补丁：?api=https://your-server 指向外部联机服 */` +
+        `(function(){try{var v=new URLSearchParams(location.search).get("api");` +
+        `if(v!==null)document.documentElement.dataset.apiOrigin=v;}catch(e){}})();</script>`;
+      text = text.replace("<head>", "<head>" + snippet);
+      writeFileSync(file, text);
+      changed++;
+      log.push(`  ✓ index.html: 注入 ?api= 外部联机服开关`);
+    } else {
+      log.push(`  ~ index.html: ?api= 开关已存在`);
+    }
+  }
+}
+
+// ── 6. Pages 用：关掉 Jekyll，免得它去处理 assets/ ──
+{
+  const jekyll = join(ROOT, ".nojekyll");
+  if (!existsSync(jekyll)) {
+    writeFileSync(jekyll, "");
+    changed++;
+    log.push(`  ✓ site/.nojekyll: 生成（GitHub Pages 分支部署用）`);
+  }
+}
+
+// ── 7. 把客户端物理原样复制给服务端（逐位一致才不橡皮筋）──
 {
   const src = join(ROOT, "client/simulation.js");
   const dst = join(dirname(fileURLToPath(import.meta.url)), "server/game/simulation.mjs");
